@@ -68,13 +68,19 @@ jobs:
     # ときだけ起動する。pr-agent のコメントコマンドはすべて `/` 始まりで、それ以外の
     # コメントで起動しても何もせず終わる（2026-10-01〜08 実測: issue_comment 起因 81 run の
     # うち 34 run がジョブ実行まで進み、各 1 分課金されていた）。
-    # このリポは public なので、コメントで起動できるのは OWNER / MEMBER / COLLABORATOR に限る。
-    # 外部ユーザーの `/review` で OPENROUTER_KEY の利用枠（無料モデルは 50 回/日）を消費させないため。
-    # 正本の agent-base は private なのでこの条件を持たない（このリポだけの差分）。
+    # 以下 2 点は agent-base から足した claude-org 固有のガード（public リポのため。
+    # 書き方は miyashita337/claude-hub の pr_agent.yml に合わせている）:
+    #   - pull_request は同一リポの PR だけ。fork の PR には OPENROUTER_KEY が渡らず、
+    #     GITHUB_TOKEN も read-only なのでレビューを投稿できない。
+    #   - issue_comment は OWNER / MEMBER / COLLABORATOR のコメントだけ。第三者の `/describe` 等で
+    #     PR 本文の書き換えや OpenRouter 無料枠の消費を起こさせない。
     if: >-
       github.event.sender.type != 'Bot' &&
-      (github.event_name != 'issue_comment' ||
-       (github.event.issue.pull_request && startsWith(github.event.comment.body, '/') &&
+      ((github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        startsWith(github.event.comment.body, '/') &&
         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)))
     runs-on: ubuntu-latest
     # 無料モデルのレート上限待ちでハングした場合の課金上限
