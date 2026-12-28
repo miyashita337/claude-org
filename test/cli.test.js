@@ -76,9 +76,9 @@ test('T10: a removed <name> launch says how to prefer that org', () => {
   assert.match(r.stderr, /CLAUDE_ORG_PREFER=team/);
 });
 
-test('T11: readToken trims a trailing newline', () => {
-  const { readToken } = require('../lib/config');
-  assert.strictEqual(readToken('other', makeTokenDir(TOKENS)), 'sk-ant-oat01-dummy-other');
+test('T11: reading a .token file trims a trailing newline', async () => {
+  const { createTokenStore } = require('../lib/tokens');
+  assert.strictEqual(await createTokenStore({ dir: makeTokenDir(TOKENS) }).read('other'), 'sk-ant-oat01-dummy-other');
 });
 
 test('T12: an unknown command exits 1 and is not echoed as an org', () => {

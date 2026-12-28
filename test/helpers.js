@@ -22,6 +22,38 @@ function makeTokenDir(files) {
   return dir;
 }
 
+// Fake 1Password CLI. `values` maps an op:// reference to what `op read` does:
+// a string is printed, { fail: 'stderr text' } exits 1, { hang: true } never
+// answers. Returns { op (for CLAUDE_ORG_OP), calls(), set(values) }. The tests
+// never run the real `op`.
+const OP_STUB_JS = `'use strict';
+const fs = require('fs'), path = require('path');
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(__dirname, 'calls.log'), JSON.stringify(args) + '\\n');
+const v = JSON.parse(fs.readFileSync(path.join(__dirname, 'values.json'), 'utf8'))[args[args.length - 1]];
+if (typeof v === 'string') process.stdout.write(v);
+else if (v && v.hang) setInterval(() => {}, 1000);
+else { process.stderr.write((v && v.fail) || '[ERROR] unknown reference'); process.exitCode = 1; }
+`;
+function makeOpStub(values) {
+  const dir = tmpdir();
+  const op = path.join(dir, 'op-stub.js');
+  fs.writeFileSync(op, OP_STUB_JS);
+  const set = v => fs.writeFileSync(path.join(dir, 'values.json'), JSON.stringify(v));
+  set(values);
+  const log = path.join(dir, 'calls.log');
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : []);
+  return { op, calls, set };
+}
+
+// Adds <name>.op reference files to a token dir.
+function addOpFiles(dir, files) {
+  for (const [name, content] of Object.entries(files)) {
+    fs.writeFileSync(path.join(dir, `${name}.op`), content, { mode: 0o600 });
+  }
+  return dir;
+}
+
 // What claude sends for ANTHROPIC_AUTH_TOKEN: Authorization: Bearer <value>.
 // With ANTHROPIC_CUSTOM_HEADERS (no AUTH_TOKEN) it sends those headers and its
 // claude.ai login token as Bearer, like the real claude.
@@ -153,4 +185,4 @@ function startUpstreamProc(code) {
   });
 }
 
-module.exports = { BIN, tmpdir, makeTokenDir, makeClaudeStub, runBin, runBinAsync, spawnBin, startUpstreamProc };
+module.exports = { BIN, tmpdir, makeTokenDir, makeOpStub, addOpFiles, makeClaudeStub, runBin, runBinAsync, spawnBin, startUpstreamProc };

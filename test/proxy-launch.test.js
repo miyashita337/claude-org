@@ -114,11 +114,11 @@ test('P8c: CLAUDE_ORG_PREFER goes first even when CLAUDE_ORG_ORDER is set', asyn
       PATH: stub + path.delimiter + process.env.PATH,
       CLAUDE_ORG_TOKEN_DIR: makeTokenDir(TOKEN_SET),
       CLAUDE_ORG_ORDER: 'limited, a,b',
-      CLAUDE_ORG_PREFER: 'b',
+      CLAUDE_ORG_PREFER: ' b', // spaces are dropped, as in CLAUDE_ORG_ORDER
       CLAUDE_ORG_UPSTREAM: `http://127.0.0.1:${upstream.address().port}`,
       CLAUDE_ORG_UNSAFE_UPSTREAM: '1',
     });
-    assert.match(r.stderr, /\(order: b,limited,a, /);
+    assert.match(r.stderr, /\(order: b,limited,a, strategy/);
     assert.strictEqual(JSON.parse(r.stdout.match(/^state=(.*)$/m)[1]).org, 'b');
   } finally {
     upstream.close();
