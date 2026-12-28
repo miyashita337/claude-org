@@ -193,10 +193,10 @@ test('probe without a model keeps Haiku and the old line', async () => {
   assert.doesNotMatch(r.stdout, /model/);
 });
 
-test('auto falls back to default when the preferred org refuses the probe model', async () => {
-  const r = await probeWith(['pick'], { CLAUDE_ORG_PREFER: 'team', CLAUDE_ORG_PROBE_MODEL: 'gated' });
-  assert.strictEqual(r.stdout.trim(), 'default');
-  assert.match(r.stderr, /^-> default \(team refused model gated\)$/m);
+test('probe exits 1 when the preferred org refuses the probe model', async () => {
+  const r = await probeWith(['probe'], { CLAUDE_ORG_PREFER: 'team', CLAUDE_ORG_PROBE_MODEL: 'gated' });
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stdout, /model=gated model_status=unavailable/);
 });
 
 test('status --model shows model_status for every org', async () => {

@@ -4,8 +4,6 @@
 const { printUsage } = require('../lib/usage');
 const { listOrgs, resolvePrefer } = require('../lib/config');
 const { probe } = require('../lib/probe');
-const { pick } = require('../lib/pick');
-const { launch } = require('../lib/launch');
 const { statusAll } = require('../lib/status');
 const { watch } = require('../lib/watch');
 const { proxyLaunch } = require('../lib/proxy');
@@ -25,6 +23,26 @@ function takeModel(args) {
     }
   }
   return { model, rest };
+}
+
+// `auto`, `pick` and `<name>` launched claude with an org token in its
+// environment, where claude could read it (#51). Scripts may still call them,
+// so say what replaced them instead of a bare "unknown command".
+function refuse(cmd) {
+  const isOrg = listOrgs().includes(cmd);
+  if (cmd === 'default') {
+    console.error('claude-org: "default" での起動は削除されました。default org だけを使うなら claude をそのまま実行してください');
+  } else if (isOrg || cmd === 'auto') {
+    console.error(`claude-org: "${cmd}" での起動は削除されました（org トークンを環境変数で渡し、claude から読めるため）`);
+  } else if (cmd === 'pick') {
+    console.error('claude-org: "pick" は、それを使っていた "auto" とともに削除されました');
+  } else {
+    // Echo only what looks like a command: the argument may be a pasted token.
+    console.error(`claude-org: unknown command${/^[\w-]{1,20}$/.test(cmd) ? ` "${cmd}"` : ''}`);
+  }
+  console.error('  代わりに: claude-org proxy [claude の引数...]');
+  if (isOrg) console.error(`  ${cmd} を優先するには、環境変数 CLAUDE_ORG_PREFER=${cmd} を設定して実行してください`);
+  return 1;
 }
 
 async function main() {
@@ -47,18 +65,12 @@ async function main() {
       if (r.line) console.log(r.line);
       return r.usable ? 0 : 1;
     }
-    case 'pick':
-      console.log(await pick());
-      return 0;
-    case 'auto':
-      return launch(await pick(), rest);
     case 'watch':
       return watch();
     case 'proxy':
       return proxyLaunch(rest);
     default:
-      // <name> launches claude with that org's token.
-      return launch(cmd, rest);
+      return refuse(cmd);
   }
 }
 
