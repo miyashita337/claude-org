@@ -59,54 +59,57 @@ test('T5: probe default arg follows CLAUDE_ORG_PREFER', () => {
   assert.strictEqual(r.status, 0, r.stderr);
 });
 
-// T6: pick allowed -> stdout=team, stderr carries the reason
-test('T6: pick allowed prints name and reason', () => {
-  const r = runBin(['pick'], env({ CLAUDE_ORG_PREFER: 'team', CLAUDE_ORG_FORCE_PROBE: 'allowed' }));
-  assert.strictEqual(r.stdout.trim(), 'team');
-  assert.match(r.stderr, /^-> team/m);
+// #51 AC-7: the launches that put an org token into claude's environment are
+// gone. They exit 1, point at `proxy`, and never start claude.
+for (const args of [['auto', '--resume'], ['pick'], ['team', '--resume'], ['other', '-p', 'hello'], ['default']]) {
+  test(`T9: removed launch "${args.join(' ')}" exits 1, names proxy, does not start claude`, () => {
+    const r = runBin(args, env({ CLAUDE_ORG_PREFER: 'team', CLAUDE_ORG_FORCE_PROBE: 'allowed' }));
+    assert.strictEqual(r.status, 1);
+    assert.strictEqual(r.stdout, '', 'claude was started');
+    assert.match(r.stderr, /claude-org proxy/);
+    assert.doesNotMatch(r.stderr, /dummy-team|dummy-other/);
+  });
+}
+
+test('T10: a removed <name> launch says how to prefer that org', () => {
+  const r = runBin(['team'], env());
+  assert.match(r.stderr, /CLAUDE_ORG_PREFER=team/);
 });
 
-// T7: pick rejected -> stdout=default, stderr carries reset time
-test('T7: pick rejected falls back to default', () => {
-  const epoch = now() + 3600;
-  const r = runBin(['pick'], env({ CLAUDE_ORG_PREFER: 'team', CLAUDE_ORG_FORCE_PROBE: `rejected:${epoch}` }));
-  assert.strictEqual(r.stdout.trim(), 'default');
-  assert.match(r.stderr, /^-> default \(team is rejected, resets [0-2][0-9]:[0-5][0-9]\)/m);
+test('T11: readToken trims a trailing newline', () => {
+  const { readToken } = require('../lib/config');
+  assert.strictEqual(readToken('other', makeTokenDir(TOKENS)), 'sk-ant-oat01-dummy-other');
 });
 
-// T8: pick honors CLAUDE_ORG_PREFER
-test('T8: pick honors CLAUDE_ORG_PREFER', () => {
-  const r = runBin(['pick'], env({ CLAUDE_ORG_PREFER: 'other', CLAUDE_ORG_FORCE_PROBE: 'allowed' }));
-  assert.strictEqual(r.stdout.trim(), 'other');
-});
-
-// T9: auto (allowed) -> claude gets the token env and args pass through
-test('T9: auto allowed launches claude with token and args', () => {
-  const r = runBin(['auto', '--resume'], env({ CLAUDE_ORG_PREFER: 'team', CLAUDE_ORG_FORCE_PROBE: 'allowed' }));
-  assert.match(r.stdout, /^args=--resume$/m);
-  assert.match(r.stdout, /^token=sk-ant-oat01-dummy-team$/m);
-});
-
-// T10: auto (rejected) -> launches default with no token env
-test('T10: auto rejected launches default without token', () => {
-  const r = runBin(['auto', '--resume'], env({ CLAUDE_ORG_PREFER: 'team', CLAUDE_ORG_FORCE_PROBE: `rejected:${now() + 3600}` }));
-  assert.match(r.stdout, /^args=--resume$/m);
-  assert.match(r.stdout, /^token=<unset>$/m, `token leaked into default launch: ${r.stdout}`);
-});
-
-// T11: <name> direct -> launches with that token; trailing newline trimmed
-test('T11: direct org launch trims token CRLF', () => {
-  const r = runBin(['other', '-p', 'hello'], env());
-  assert.match(r.stdout, /^args=-p hello$/m);
-  assert.match(r.stdout, /^token=sk-ant-oat01-dummy-other$/m, `newline not trimmed: ${r.stdout}`);
-});
-
-// T12: unknown org -> exit 1, token-file error, claude not launched
-test('T12: unknown org exits 1 without launching claude', () => {
+test('T12: an unknown command exits 1 and is not echoed as an org', () => {
   const r = runBin(['nosuch'], env());
   assert.strictEqual(r.status, 1);
-  assert.match(r.stderr, /token file not found/);
+  assert.match(r.stderr, /unknown command "nosuch"/);
   assert.strictEqual(r.stdout, '');
+});
+
+test('T12a: a mistyped argument that may be a secret is not echoed', () => {
+  const r = runBin(['sk-ant-oat01-dummy-pasted-by-mistake'], env());
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /unknown command/);
+  assert.doesNotMatch(r.stderr, /pasted-by-mistake/);
+});
+
+test('status: the default org is checked without a token inherited from the shell', () => {
+  const js = "console.log(JSON.stringify({ orgName: process.env.CLAUDE_CODE_OAUTH_TOKEN || 'login' }));";
+  const stub = makeClaudeStub(path.join(tmpdir(), 'bin'), js);
+  const r = runBin(['status'], env({
+    PATH: stub + path.delimiter + process.env.PATH,
+    CLAUDE_CODE_OAUTH_TOKEN: 'dummy-inherited',
+    CLAUDE_ORG_FORCE_PROBE: 'allowed',
+  }));
+  assert.match(r.stdout, /== default \(no env\) ==\n\{"orgName":"login"\}/);
+});
+
+test('T12b: probe of an org without a token file exits 1', () => {
+  const r = runBin(['probe', 'nosuch'], env());
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /token file not found/);
 });
 
 // T13: list -> saved org names, no extension, sorted
@@ -119,7 +122,8 @@ test('T13: list prints sorted org names', () => {
 test('T14.1: no args prints usage and exits 2', () => {
   const r = runBin([], env());
   assert.strictEqual(r.status, 2);
-  assert.match(r.stdout, /claude-org auto/);
+  assert.match(r.stdout, /claude-org proxy/);
+  assert.doesNotMatch(r.stdout, /claude-org (auto|<name>)/);
 });
 
 // T14.2 (exception): --help -> usage, exit 0 (CLI convention; was exit 2 in bash)
@@ -127,7 +131,8 @@ test('T14.2: --help prints usage and exits 0', () => {
   for (const flag of ['--help', '-h', 'help']) {
     const r = runBin([flag], env());
     assert.strictEqual(r.status, 0, flag);
-    assert.match(r.stdout, /claude-org auto/);
+    assert.match(r.stdout, /claude-org proxy/);
+    assert.doesNotMatch(r.stdout, /claude-org (auto|<name>)/);
   }
 });
 
@@ -140,19 +145,18 @@ test('T14.3: usage output contains no source artifacts', () => {
 // Prefer resolution (new behavior): no env -> first token alphabetically;
 // CLAUDE_ORG_ORDER head; no tokens -> error exit 1 with guidance.
 test('prefer falls back to first token org alphabetically', () => {
-  const r = runBin(['pick'], env({ CLAUDE_ORG_FORCE_PROBE: 'allowed' }));
-  assert.strictEqual(r.stdout.trim(), 'other');
-  assert.match(r.stderr, /^-> other/m);
+  const r = runBin(['watch'], env({ CLAUDE_ORG_FORCE_PROBE: 'allowed' }));
+  assert.match(r.stdout, / other 復活/);
 });
 
 test('prefer falls back to CLAUDE_ORG_ORDER head', () => {
-  const r = runBin(['pick'], env({ CLAUDE_ORG_ORDER: 'team,other', CLAUDE_ORG_FORCE_PROBE: 'allowed' }));
-  assert.strictEqual(r.stdout.trim(), 'team');
+  const r = runBin(['watch'], env({ CLAUDE_ORG_ORDER: 'team,other', CLAUDE_ORG_FORCE_PROBE: 'allowed' }));
+  assert.match(r.stdout, / team 復活/);
 });
 
 test('no tokens at all -> exit 1 with setup guidance', () => {
   const empty = tmpdir();
-  const r = runBin(['pick'], { CLAUDE_ORG_TOKEN_DIR: empty });
+  const r = runBin(['probe'], { CLAUDE_ORG_TOKEN_DIR: empty });
   assert.strictEqual(r.status, 1);
   assert.match(r.stderr, /no org tokens found/);
 });

@@ -75,6 +75,56 @@ test('P8: proxy subcommand wires env, serves, and cleans up', async () => {
   }
 });
 
+// #51 AC-8: no org token reaches claude's environment, in either auth mode,
+// not even one inherited from the shell that ran claude-org. The login check
+// (`claude auth status`) gets none either.
+const ENV_DUMP_JS = `'use strict';
+const fs = require('fs');
+fs.appendFileSync(process.env.ENV_DUMP, JSON.stringify({ args: process.argv.slice(2), env: process.env }) + '\\n');
+if (process.argv[2] === 'auth') console.log(process.env.FAKE_CLAUDE_AUTH_STATUS || '');
+`;
+for (const [mode, status] of [['Bearer', ''], ['connectors', '{"loggedIn":true,"authMethod":"claude.ai"}']]) {
+  test(`P8b: no org token in claude's environment (${mode} mode)`, async () => {
+    const work = tmpdir();
+    const dump = path.join(work, 'env.jsonl');
+    const stub = makeClaudeStub(path.join(work, 'bin'), ENV_DUMP_JS);
+    const r = await runBinAsync(['proxy', '--resume'], {
+      PATH: stub + path.delimiter + process.env.PATH,
+      CLAUDE_ORG_TOKEN_DIR: makeTokenDir(TOKEN_SET),
+      CLAUDE_ORG_PREFER: 'a',
+      CLAUDE_CODE_OAUTH_TOKEN: 'tok-inherited',
+      FAKE_CLAUDE_AUTH_STATUS: status,
+      ENV_DUMP: dump,
+    });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const runs = fs.readFileSync(dump, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.deepStrictEqual(runs.map(x => x.args[0]), ['auth', '--resume']);
+    for (const run of runs) assert.doesNotMatch(JSON.stringify(run.env), /tok-(a|b|limited|inherited)/);
+    assert.strictEqual(runs[1].env.CLAUDE_ORG_CONNECTORS, mode === 'connectors' ? '1' : '0');
+  });
+}
+
+// #51: CLAUDE_ORG_PREFER is how to start on a given org now that `<name>` is
+// gone, so it must win over CLAUDE_ORG_ORDER; the rest of ORDER is kept.
+test('P8c: CLAUDE_ORG_PREFER goes first even when CLAUDE_ORG_ORDER is set', async () => {
+  const upstream = await stubUpstream();
+  try {
+    const stub = makeClaudeStub(path.join(tmpdir(), 'bin'));
+    const r = await runBinAsync(['proxy'], {
+      PATH: stub + path.delimiter + process.env.PATH,
+      CLAUDE_ORG_TOKEN_DIR: makeTokenDir(TOKEN_SET),
+      CLAUDE_ORG_ORDER: 'limited, a,b',
+      CLAUDE_ORG_PREFER: 'b',
+      CLAUDE_ORG_UPSTREAM: `http://127.0.0.1:${upstream.address().port}`,
+      CLAUDE_ORG_UNSAFE_UPSTREAM: '1',
+    });
+    assert.match(r.stderr, /\(order: b,limited,a, /);
+    assert.strictEqual(JSON.parse(r.stdout.match(/^state=(.*)$/m)[1]).org, 'b');
+  } finally {
+    upstream.close();
+  }
+});
+
 // P9: fewer than 2 org tokens -> exit 1 with guidance, claude not launched
 test('P9: proxy requires 2+ org tokens', async () => {
   const stub = makeClaudeStub(path.join(tmpdir(), 'bin'));

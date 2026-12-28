@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking**: `claude-org auto`, `claude-org <name>`, `claude-org default` and `claude-org pick` are removed; they exit 1 and point at `claude-org proxy`. `auto` and `<name>` put the org token into `claude`'s environment, where `claude` itself could read it. To start on a given org, set `CLAUDE_ORG_PREFER=<name>` and run `proxy` (needs 2+ org tokens); for the default org alone, run plain `claude` (#51)
+- `proxy`: a `CLAUDE_CODE_OAUTH_TOKEN` set in the calling shell is no longer passed on to `claude` (#51)
+- `proxy`: `CLAUDE_ORG_PREFER` is now tried first even when `CLAUDE_ORG_ORDER` is set; it was ignored then, although documented as the first candidate (#51)
+- `status`: the default org is checked without a `CLAUDE_CODE_OAUTH_TOKEN` inherited from the shell, which showed that token's org instead (#51)
+- `watch`: the recovery message suggests `claude-org proxy --resume` (#51)
+
 ## 0.5.2 — 2026-10-28
 
 - `probe` / `status` / `auto` with a model (`--model`, `CLAUDE_ORG_PROBE_MODEL`): Opus is no longer reported `model_status=unavailable` on orgs that serve it. With an OAuth token the API refused Opus with a header-less 429 when the request had no system prompt; the probe request now sends Claude Code's system prompt (#40)

@@ -38,7 +38,7 @@ test('T15: watch detects recovery and notifies once', () => {
   assert.match(r.stdout, /team 復活/);
   const lines = fs.readFileSync(n.log, 'utf8').trim().split('\n');
   assert.strictEqual(lines.length, 1);
-  assert.match(lines[0], /^Claude team 復活\|claude-org auto --resume/);
+  assert.match(lines[0], /^Claude team 復活\|claude-org proxy --resume/);
 });
 
 // T16: already allowed -> immediate exit, notify once

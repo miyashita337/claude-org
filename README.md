@@ -1,8 +1,8 @@
 # claude-org
 
-Launch [Claude Code](https://code.claude.com) under a specific Anthropic **organization** — and keep running when the 5-hour usage limit hits, by failing over to another org you belong to.
+Run [Claude Code](https://code.claude.com) across several Anthropic **organizations** you belong to — and keep running when the 5-hour usage limit hits, by failing over to another org.
 
-When one account has multiple Claude organizations (e.g. a personal org and your company's org, or several personal orgs), hitting the usage limit stalls your session. `claude-org` switches the credential `claude` starts with, and — in `proxy` mode — swaps it **mid-session** the moment the limit hits, so a long-running task never stops.
+When one account has multiple Claude organizations (e.g. a personal org and your company's org, or several personal orgs), hitting the usage limit stalls your session. `claude-org proxy` starts `claude` behind a local proxy that swaps the org **mid-session** the moment the limit hits, so a long-running task never stops. The org tokens stay in the launcher and are not put into the environment of the `claude` you work in (it can still read the token files unless you [block that](#unattended-use-supervisors---dangerously-skip-permissions)).
 
 Requires Node.js 18+. Zero runtime dependencies. Works on Windows, macOS, and Linux.
 
@@ -55,14 +55,14 @@ Repeat steps 1–2 **once per org**:
 | Command | What it does |
 |---|---|
 | `claude-org proxy [claude args...]` | Launch via a local proxy: a **running** session fails over to another org the moment the 5h limit hits. Needs 2+ org tokens (incl. one for the default side). |
-| `claude-org auto [claude args...]` | Launch on the preferred org if usable, else on the default org. Decided once at launch. |
-| `claude-org <name> [claude args...]` | Launch with that org's token, e.g. `claude-org work --resume`. |
 | `claude-org probe [<name>] [--model <id>]` | Print the org's 5h window state on one line (`status= 5h_util= 5h_reset= 5h_reset_local=`). Exit 0 when `allowed`. With `--model`, probe with that model and append `model= model_status=` (see below). |
 | `claude-org watch` | Poll the preferred org until its window recovers, then notify (terminal + optional `CLAUDE_ORG_NOTIFY_CMD`). |
 | `claude-org status [--model <id>]` | `claude auth status` and `probe` for every saved token + the default login. |
 | `claude-org list` | List saved org names. |
 
-`auto` and `<name>` only read env at launch — they cannot switch a running session. Settings, plugins, and session history live under `~/.claude/` and are shared across orgs, so `claude-org auto --resume` continues a session started under the other org.
+Settings, plugins, and session history live under `~/.claude/` and are shared across orgs, so `claude-org proxy --resume` continues a session started under another org.
+
+**Removed: `auto`, `<name>`, `default` and `pick`** (#51). `claude-org auto` and `claude-org <name>` put the org token into `claude`'s environment, where `claude` itself (or a prompt injected into it) could read it; `default` and `pick` only went with them. They now exit 1 and point at `proxy`. To start on a given org, run `proxy` with `CLAUDE_ORG_PREFER=<name>`; for the default org alone, run plain `claude`.
 
 **Checking a model, not just the window**: `probe` and `status` use Haiku by default, but an org can show `status=allowed` and still refuse another model (for example one that needs usage credits). Pass the model your session uses:
 
@@ -71,9 +71,9 @@ claude-org probe work --model claude-fable-5-1
 # status=allowed 5h_util=0.34 ... model=claude-fable-5-1 model_status=unavailable model_error=rate_limit_error
 ```
 
-`model_status` is `available` (2xx), `unavailable` (refused while the 5h/7d windows are not rejected; exit 1) or `unknown` (no response, bad token or permission, timeout, server error, or a rejected window; the exit code then follows `status` alone). Setting `CLAUDE_ORG_PROBE_MODEL` applies the same check to `probe`, `status` and `auto`; `auto` then launches on the default org when the preferred org refuses that model.
+`model_status` is `available` (2xx), `unavailable` (refused while the 5h/7d windows are not rejected; exit 1) or `unknown` (no response, bad token or permission, timeout, server error, or a rejected window; the exit code then follows `status` alone). Setting `CLAUDE_ORG_PROBE_MODEL` applies the same check to `probe` and `status`.
 
-The **preferred org** (used by `auto`, `watch`, and as `proxy`'s first candidate) resolves in this order: `CLAUDE_ORG_PREFER` -> first entry of `CLAUDE_ORG_ORDER` -> first `.token` file alphabetically.
+The **preferred org** (used by `probe` without a name, `watch`, and as `proxy`'s first candidate) resolves in this order: `CLAUDE_ORG_PREFER` -> first entry of `CLAUDE_ORG_ORDER` -> first `.token` file alphabetically.
 
 ## proxy mode
 
@@ -143,14 +143,13 @@ A custom `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` (the mode without a claud
 | Entry point | Mid-session switch | Connector MCPs | Claude in Chrome | Best for |
 |---|---|---|---|---|
 | `claude` | no (default org) | yes | yes | connector work |
-| `claude-org auto --resume` | at launch only | no on preferred org / yes on default | no on preferred org / yes on default (expected; a `claude setup-token` token lacks the scope the extension accepts) | short tasks |
 | `claude-org proxy --resume` | **automatic** | yes with a claude.ai login (those of the login) / no otherwise | yes with a claude.ai login / no otherwise | long-running work, agents, unattended runs |
 
 ### Unattended use (supervisors, `--dangerously-skip-permissions`)
 
-When a supervisor starts `claude` without a person watching (e.g. `claude -p` with `--dangerously-skip-permissions`), launch it through `claude-org proxy`, not `claude-org <org>` / `auto`:
+When a supervisor starts `claude` without a person watching (e.g. `claude -p` with `--dangerously-skip-permissions`), launch it through `claude-org proxy`:
 
-- **Use proxy mode only.** `claude-org <org>` and `auto` put the org token into `claude`'s environment as `CLAUDE_CODE_OAUTH_TOKEN`, where a prompt-injected `claude` can read it. In proxy mode the org tokens stay in the launcher process; `claude` only holds the per-session proxy secret, which is worth nothing outside that session (and, when you are signed in to claude.ai, its own claude.ai login, which it has without claude-org too; set `CLAUDE_ORG_NO_CONNECTORS=1` if the unattended session should not use the login).
+- **No org token in `claude`'s environment.** The org tokens stay in the launcher process, and a `CLAUDE_CODE_OAUTH_TOKEN` set in the shell that ran `claude-org proxy` is not passed on; `claude` only holds the per-session proxy secret, which is worth nothing outside that session (and, when you are signed in to claude.ai, its own claude.ai login, which it has without claude-org too; set `CLAUDE_ORG_NO_CONNECTORS=1` if the unattended session should not use the login).
 - **Signals.** The launcher forwards `SIGTERM` / `SIGHUP` (and `SIGINT` when it has no terminal) to `claude`, waits for it to exit, and reports its exit code (`128+signal` when killed); after 10 s it sends `SIGKILL`. So a supervisor that kills the launcher pid does not leave an orphaned `claude`, and the proxy lives exactly as long as `claude` does. With a terminal, Ctrl-C goes to `claude` only (the launcher stays until `claude` exits).
 - **Keep the token files away from `claude`'s shell.** A `claude` running with permissions skipped can `cat ~/.claude/org-tokens/*.token` from Bash. The proxy refuses token files that are not mode `0600` and owned by you, but that does not stop your own `claude`. Deny the directory to sandboxed commands and to the Read tool in the settings of the project the unattended session runs in (both are needed: the sandbox covers shell commands only, the Read tool follows permission rules):
 
@@ -181,10 +180,10 @@ When a supervisor starts `claude` without a person watching (e.g. `claude -p` wi
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `CLAUDE_ORG_PREFER` | (unset) | Preferred org for `auto` / `watch` / `proxy` |
-| `CLAUDE_ORG_ORDER` | (unset) | Comma-separated org priority for `proxy`; unlisted orgs follow alphabetically |
+| `CLAUDE_ORG_PREFER` | (unset) | Preferred org for `probe` / `watch` / `proxy` |
+| `CLAUDE_ORG_ORDER` | (unset) | Comma-separated org priority for `proxy`, after `CLAUDE_ORG_PREFER` if that is set; unlisted orgs follow alphabetically |
 | `CLAUDE_ORG_STRATEGY` | (unset: priority order) | `least-utilized`: `proxy` sends each request to the usable org with the lowest 5h utilization (see proxy mode) |
-| `CLAUDE_ORG_PROBE_MODEL` | (unset: Haiku) | Model used by `probe` / `status` / `auto` to check the org; adds `model_status=` to the probe line |
+| `CLAUDE_ORG_PROBE_MODEL` | (unset: Haiku) | Model used by `probe` / `status` to check the org; adds `model_status=` to the probe line |
 | `CLAUDE_ORG_TOKEN_DIR` | `~/.claude/org-tokens` | Where `<name>.token` files live |
 | `CLAUDE_ORG_NOTIFY_CMD` | (unset) | `watch` notification command, run as `<cmd> "<title>" "<message>"` via the OS shell |
 | `CLAUDE_ORG_WATCH_MAX_SLEEP` | `18000` | Max seconds between `watch` re-checks (values < 60 also lower the 60s minimum — for tests) |
@@ -201,7 +200,7 @@ When a supervisor starts `claude` without a person watching (e.g. `claude -p` wi
 ## Notes
 
 - **Token safety**: tokens are read from files only and never printed to logs, errors, or test snapshots. A token file must be mode `0600` and owned by you (`chmod 600 ~/.claude/org-tokens/*.token`); one that other users can read is refused. Org names are limited to letters, digits, `_` and `-`. The proxy binds to `127.0.0.1` only and serves only the `claude` it launched (see [Unattended use](#unattended-use-supervisors---dangerously-skip-permissions)).
-- **probe cost**: each `probe` sends one `max_tokens=1` request (~23 tokens billed to that org, Claude Code's one-line system prompt included so OAuth-gated models such as Opus are served), once per `auto` launch.
+- **probe cost**: each `probe` sends one `max_tokens=1` request (~23 tokens billed to that org, Claude Code's one-line system prompt included so OAuth-gated models such as Opus are served). `proxy` does not probe.
 - **Token expiry**: tokens last ~1 year. If `probe` returns `status=unknown` or `status` shows `(auth status failed)`, rerun `claude setup-token` and overwrite the file.
 
 ## A note on terms
