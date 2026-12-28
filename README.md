@@ -71,7 +71,7 @@ Repeat steps 1–2 **once per org**:
 
 **Moving from `.token` files**: issue a new token with `claude setup-token` (the old one has been on disk, and maybe in backups), store it in 1Password, write `<name>.op`, check with `claude-org status`, then delete `<name>.token`.
 
-**What this does not stop**: `claude` can run `op read` itself. On Windows with `op` 2.42.0 and the desktop app integration, 1Password then showed its approval prompt again, even right after `claude-org` was approved, so **refuse any prompt you did not cause**. macOS and Linux have not been measured: an approval there may also cover commands `claude` runs in the same terminal. With a service account or Connect there is no prompt at all. As an extra layer, deny the command in `~/.claude/settings.json`:
+**What this does not stop**: `claude` can run `op read` itself. On Windows with `op` 2.42.0 and the desktop app integration, 1Password then showed its approval prompt again, even right after `claude-org` was approved, so **refuse any prompt you did not cause**. **On macOS and Linux, expect no second prompt**: 1Password [ties an approval to the terminal](https://www.1password.dev/cli/app-integration-security/), sub-shells included, until it has gone unused for 10 minutes, so approving `claude-org` probably lets the `claude` in that terminal read the tokens too (not measured). There, `.op` keeps the tokens off the disk but not away from `claude`. With a service account or Connect there is no prompt at all. As an extra layer, deny the command in `~/.claude/settings.json`:
 
 ```json
 {
