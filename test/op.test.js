@@ -40,8 +40,8 @@ async function startProxy(t, { dir, op, upstream, order = [], ...storeOpts }) {
   const { server } = createProxy({ tokenDir: dir, tokens, order, upstream, secret: 's', allowAnyUpstream: true, log });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   t.after(() => server.close());
-  const post = () => fetch(`http://127.0.0.1:${server.address().port}/v1/messages`, {
-    method: 'POST', headers: { authorization: 'Bearer s' }, body: BODY,
+  const post = signal => fetch(`http://127.0.0.1:${server.address().port}/v1/messages`, {
+    method: 'POST', headers: { authorization: 'Bearer s' }, body: BODY, signal,
   });
   return { post, logs };
 }
@@ -330,4 +330,38 @@ test('O14: probe and watch give up when the token cannot be read', { timeout: 30
     assert.match(r.stderr, /承認されませんでした/);
   }
   assert.strictEqual(stub.calls().length, 2, 'watch asked for approval again');
+});
+
+// spawn() throws right away for these, with the arguments in its message.
+test('O15: a reference spawn() refuses is not echoed', async () => {
+  const stub = makeOpStub({});
+  const s = createTokenStore({ dir: addOpFiles(makeTokenDir({}), { a: 'op://Private/sensitive-item/token\0' }), op: stub.op });
+  await assert.rejects(s.read('a'), e => /op/.test(e.message) && !/Private|sensitive-item/.test(e.message));
+  assert.strictEqual(stub.calls().length, 0);
+});
+
+// The response held back while the next org is read can die in the meantime.
+test('O16: a response that breaks while the next org is read still ends the request', { timeout: 30000 }, async t => {
+  // 200: over the limit by its headers only. A 401 received in full, its
+  // connection closed since, must still reach claude.
+  for (const [status, whole] of [[401, false], [200, false], [401, true]]) {
+    const server = http.createServer((req, res) => {
+      req.resume();
+      res.writeHead(status, { 'content-length': whole ? '1' : '100', connection: 'close', 'anthropic-ratelimit-unified-5h-status': status === 200 ? 'rejected' : 'allowed' });
+      res.write('{');
+      if (whole) res.end();
+      else setTimeout(() => res.destroy(), 100);
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    t.after(() => server.close());
+    const p = await startProxy(t, {
+      dir: addOpFiles(makeTokenDir({ a: 'tok-a' }), { b: B }), op: makeOpStub({ [B]: { hang: true } }).op,
+      upstream: `http://127.0.0.1:${server.address().port}`, order: ['a', 'b'], timeoutMs: 1000,
+    });
+    const r = await p.post(AbortSignal.timeout(8000));
+    const body = await r.text();
+    assert.strictEqual(r.status, whole ? 401 : 503, `upstream ${status}`);
+    if (whole) assert.strictEqual(body, '{');
+    else assert.match(p.logs.join(''), /ALERT no-org-available model=m reason=unreachable status=503/);
+  }
 });
