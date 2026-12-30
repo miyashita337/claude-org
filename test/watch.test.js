@@ -24,7 +24,7 @@ function baseEnv(dir, extra = {}) {
 
 // T15: limited -> recovered is detected once, notify fires once, exit 0.
 test('T15: watch detects recovery and notifies once', () => {
-  const dir = makeTokenDir({ team: 'dummy' });
+  const dir = makeTokenDir({ team: 'dummy', other: 'dummy' });
   const work = tmpdir();
   const n = makeNotify(work);
   const r = runBin(['watch'], baseEnv(dir, {
@@ -39,6 +39,15 @@ test('T15: watch detects recovery and notifies once', () => {
   const lines = fs.readFileSync(n.log, 'utf8').trim().split('\n');
   assert.strictEqual(lines.length, 1);
   assert.match(lines[0], /^Claude team 復活\|claude-org proxy --resume/);
+});
+
+// proxy needs 2+ orgs, so with one the message must not promise a resume
+test('T15b: the recovery message fits the number of saved orgs', () => {
+  const run = files => runBin(['watch'], baseEnv(makeTokenDir(files), { CLAUDE_ORG_FORCE_PROBE: 'allowed' })).stdout;
+  const one = run({ team: 'dummy' });
+  assert.match(one, /2 つ以上/);
+  assert.doesNotMatch(one, /戻れます/);
+  assert.match(run({ team: 'dummy', other: 'dummy' }), /claude-org proxy --resume で戻れます/);
 });
 
 // T16: already allowed -> immediate exit, notify once

@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+- Org tokens can be read from 1Password: save a secret reference as `~/.claude/org-tokens/<name>.op` instead of the token as `<name>.token`. `proxy` reads them once at launch and keeps them in memory, reads again after a 401, and never falls back to a `.token` file. Existing `.token` files work as before. With a `.op` org, `claude` is started without `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN` and `OP_SESSION_*` (#51)
+- `proxy`: when the orgs left to try have no readable token, `claude` gets the last 429 / 401 instead of a 503 (#51)
 - **Breaking**: `claude-org auto`, `claude-org <name>`, `claude-org default` and `claude-org pick` are removed; they exit 1 and point at `claude-org proxy`. `auto` and `<name>` put the org token into `claude`'s environment, where `claude` itself could read it. To start on a given org, set `CLAUDE_ORG_PREFER=<name>` and run `proxy` (needs 2+ org tokens); for the default org alone, run plain `claude` (#51)
 - `proxy`: a `CLAUDE_CODE_OAUTH_TOKEN` set in the calling shell is no longer passed on to `claude` (#51)
 - `proxy`: `CLAUDE_ORG_PREFER` is now tried first even when `CLAUDE_ORG_ORDER` is set; it was ignored then, although documented as the first candidate (#51)
 - `status`: the default org is checked without a `CLAUDE_CODE_OAUTH_TOKEN` inherited from the shell, which showed that token's org instead (#51)
-- `watch`: the recovery message suggests `claude-org proxy --resume` (#51)
+- `watch`: the recovery message suggests `claude-org proxy --resume`, or says that `proxy` needs 2+ org tokens when only one is saved; `watch` exits 1 when the token cannot be read instead of retrying forever (#51)
+- `proxy`: the launch line lists every org in the order they are tried, not only the ones named in the environment; spaces around `CLAUDE_ORG_PREFER` are ignored (#51)
+- docs: README says plainly that a conversation can be sent to any saved org (#51)
 
 ## 0.5.2 — 2026-10-28
 

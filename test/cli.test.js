@@ -6,6 +6,8 @@ const assert = require('node:assert');
 const path = require('path');
 const { tmpdir, makeTokenDir, makeClaudeStub, runBin } = require('./helpers');
 
+const README = require('fs').readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+
 const TOKENS = { team: 'sk-ant-oat01-dummy-team', other: 'sk-ant-oat01-dummy-other\n' };
 
 function env(extra = {}) {
@@ -76,9 +78,9 @@ test('T10: a removed <name> launch says how to prefer that org', () => {
   assert.match(r.stderr, /CLAUDE_ORG_PREFER=team/);
 });
 
-test('T11: readToken trims a trailing newline', () => {
-  const { readToken } = require('../lib/config');
-  assert.strictEqual(readToken('other', makeTokenDir(TOKENS)), 'sk-ant-oat01-dummy-other');
+test('T11: reading a .token file trims a trailing newline', async () => {
+  const { createTokenStore } = require('../lib/tokens');
+  assert.strictEqual(await createTokenStore({ dir: makeTokenDir(TOKENS) }).read('other'), 'sk-ant-oat01-dummy-other');
 });
 
 test('T12: an unknown command exits 1 and is not echoed as an org', () => {
@@ -134,6 +136,21 @@ test('T14.2: --help prints usage and exits 0', () => {
     assert.match(r.stdout, /claude-org proxy/);
     assert.doesNotMatch(r.stdout, /claude-org (auto|<name>)/);
   }
+});
+
+// A 429 also reaches claude when the other orgs' tokens cannot be read (O10d),
+// so neither text may promise that every org is limited.
+test('T14.4: help and README say when claude gets the last 429', () => {
+  for (const text of [runBin(['--help'], {}).stdout, README]) {
+    assert.doesNotMatch(text, /only\s+when\s+every\s+org\s+is\s+limited/i);
+    assert.match(text, /cannot\s+be\s+read\)/);
+  }
+});
+
+// Saved orgs are listed again for every request, but the 1Password variables
+// are taken out of claude's environment only at launch.
+test('T14.5: README tells to restart proxy when moving to .op', () => {
+  assert.match(README.split('\n').find(l => l.startsWith('**Moving from `.token` files**')), /quit.*proxy.*start/i);
 });
 
 // T14.3: usage text does not leak source code
