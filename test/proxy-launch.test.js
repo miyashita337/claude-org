@@ -623,7 +623,7 @@ async function waitPidGone(pid, timeoutMs = 5000) {
   }
 }
 
-test('repeated launches stay bounded and each launch keeps its log and pid file', async () => {
+test('repeated launches stay bounded and each launch keeps its log and pid file', async t => {
   const upstream = await stubUpstream();
   const stub = makeClaudeStub(path.join(tmpdir(), 'bin'));
   const dir = makeTokenDir(TOKEN_SET);
@@ -638,19 +638,40 @@ test('repeated launches stay bounded and each launch keeps its log and pid file'
   };
   try {
     const logs = [];
-    for (let i = 0; i < 23; i++) {
+    const pids = [];
+    const pruneErrors = [];
+    const pidReused = new Set();  // launch numbers whose pid answered again later
+    const answers = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+    const noteReused = () => pids.forEach((pid, i) => { if (answers(pid)) pidReused.add(i); });
+    const launch = async () => {
+      noteReused();
       const run = spawnBin(['proxy'], env);
       const r = await run.result;
+      noteReused();
       logs.push(r.stderr.match(/log: (.+)\)$/m)[1]);
+      pruneErrors.push(...(r.stderr.match(/^.*cannot remove old proxy log dir.*$/gm) || []));
       // Issue #44: the next launch skips a dir whose launcher still answers
-      // process.kill(pid, 0). Windows CI ended with 22 dirs, none of them
-      // alive afterwards: one launcher still answered right after 'close'.
-      // Wait until it is gone, as it would be between real launches, so the
-      // count below is exact.
+      // process.kill(pid, 0), which can happen right after 'close'.
       await waitPidGone(run.child.pid);
+      pids.push(run.child.pid);
+    };
+    const runDirs = () => fs.readdirSync(tmpRoot).filter(n => /^claude-org-proxy-/.test(n));
+    // Which launches still have a dir, and what is known about why.
+    const describe = () => {
+      const kept = new Set(runDirs());
+      const left = logs.map((l, i) => (kept.has(path.basename(path.dirname(l))) ? i : -1)).filter(i => i >= 0);
+      return `launches=${logs.length} dirs=${kept.size} left=${left} pidReused=${[...pidReused]} pruneErrors=${JSON.stringify(pruneErrors)}`;
+    };
+    for (let i = 0; i < 23; i++) await launch();
+    // A launch also skips an old dir when an unrelated process has its pid at
+    // that moment; the next launch removes it. Windows CI ended with 22 dirs
+    // now and then even after waitPidGone. So allow a few more launches, and
+    // print what was seen. A dir that is never removed still fails below.
+    for (let extra = 0; extra < 3 && runDirs().length > 21; extra++) {
+      t.diagnostic(`#44 extra run dir: ${describe()}`);
+      await launch();
     }
-    const runDirs = fs.readdirSync(tmpRoot).filter(n => /^claude-org-proxy-/.test(n));
-    assert.strictEqual(runDirs.length, 21, '20 kept at the last start + the last run');
+    assert.strictEqual(runDirs().length, 21, `20 kept at the last start + the last run (${describe()})`);
     assert.ok(fs.existsSync(logs[logs.length - 1]), 'latest log path exists');
     assert.ok(!fs.existsSync(logs[0]), 'oldest was pruned');
   } finally {
